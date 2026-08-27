@@ -134,6 +134,7 @@ const M = {
   ceiling: new THREE.MeshLambertMaterial({ map: ceilingTex }),
   wall: new THREE.MeshLambertMaterial({ map: wallTex }),
   wallShort: new THREE.MeshLambertMaterial({ map: wallTexShort }),
+  wallGhost: new THREE.MeshLambertMaterial({ map: wallTexShort, transparent: true, opacity: 0.18, depthWrite: false }),
   light: new THREE.MeshBasicMaterial({ color: 0xfffbe0 }),
   puddle: new THREE.MeshLambertMaterial({ color: 0x3a3418, transparent: true, opacity: 0.85 }),
   tile: new THREE.MeshLambertMaterial({ color: 0xd9d2b0 }),
@@ -182,7 +183,7 @@ function makeChunk(z0, idx) {
 
   function pillar(x, z, w = 1.2, d = 1.2) {
     const m = box(w, CEIL_H, d, M.wallShort); m.position.set(x, CEIL_H / 2, z); g.add(m);
-    obs.push({ type: 'solid', x, z, w, d, h: CEIL_H });
+    obs.push({ type: 'solid', x, z, w, d, h: CEIL_H, mesh: m });
   }
   function wallStub(x, z, w, d) { pillar(x, z, w, d); }
   function puddle(z, w, d) {
@@ -600,8 +601,17 @@ function updateVisuals(t, dt) {
   entity.position.y = Math.sin(t * 9) * 0.05;
   entity.rotation.z = Math.sin(t * 3) * 0.05;
 
+  // ghost any wall/pillar sitting between the camera and the skater
+  for (const c of chunks) {
+    if (c.z0 > P.z + 6 || c.z0 + CHUNK_L < P.z - 12) continue;
+    for (const o of c.obs) if (o.mesh) {
+      const back = o.z + o.d / 2, front = o.z - o.d / 2;
+      const between = back > camera.position.z - 1.5 && front < P.z + 1.2;
+      o.mesh.material = between ? M.wallGhost : M.wallShort;
+    }
+  }
   // camera
-  const camT = tmp.set(P.x * 0.7 + 1.7, 2.7 + P.y * 0.3, P.z - 5.4);
+  const camT = tmp.set(P.x * 0.7 + 1.7, 3.0 + P.y * 0.3, P.z - 5.2);
   camera.position.lerp(camT, Math.min(1, 6 * dt));
   camera.lookAt(P.x * 0.5 + 0.3, 0.8 + P.y * 0.5, P.z + 7);
   if (threat > 0.75) camera.position.x += (Math.random() - 0.5) * 0.04 * (threat - 0.75) * 4;
@@ -633,7 +643,7 @@ function frame(t) {
   }
 }
 P.z = 4; reset(); state = 'start';
-window.__dbg = { P, get state() { return state; }, frames: 0 };
+window.__dbg = { P, chunks, get state() { return state; }, frames: 0 };
 requestAnimationFrame(frame);
 </script>
 </body>
