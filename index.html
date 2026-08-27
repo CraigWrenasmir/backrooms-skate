@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Backrooms Skate</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:"Courier New",monospace;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-touch-callout:none}
+  canvas{display:block}
+  #hud{position:fixed;inset:0;pointer-events:none;color:#fff8c8;text-shadow:0 0 6px #000,0 2px 0 #000}
+  #score{position:absolute;top:calc(10px + env(safe-area-inset-top));left:16px;font-size:28px;font-weight:bold}
+  #combo{position:absolute;top:calc(44px + env(safe-area-inset-top));left:16px;font-size:16px;opacity:.9}
+  #dist{position:absolute;top:calc(10px + env(safe-area-inset-top));right:16px;font-size:18px;text-align:right}
+  #trick{position:absolute;left:0;right:0;top:34%;text-align:center;font-size:34px;font-weight:bold;letter-spacing:2px;opacity:0;transition:opacity .15s;color:#fff}
+  #trick.show{opacity:1}
+  #threat{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:44%;height:10px;border:2px solid #fff8c8;border-radius:6px;overflow:hidden}
+  #threatFill{height:100%;width:0;background:#c0202a;transition:width .2s}
+  #threatLbl{position:absolute;bottom:calc(34px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:12px;letter-spacing:3px;opacity:.85}
+  #mirrorLbl{position:absolute;top:calc(6px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:3px;opacity:.7}
+  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.72);color:#fff8c8;text-align:center;padding:24px;z-index:5}
+  .overlay h1{font-size:min(11vw,64px);margin:0 0 6px;letter-spacing:6px;color:#e8d36a;text-shadow:0 0 22px #a08a1a}
+  .overlay h2{font-size:min(6vw,30px);margin:0 0 18px;letter-spacing:3px}
+  .overlay p{font-size:min(4vw,18px);margin:6px 0;max-width:560px;line-height:1.5}
+  .overlay .go{margin-top:22px;font-size:min(5vw,24px);padding:14px 30px;border:2px solid #e8d36a;border-radius:8px;animation:pulse 1.4s infinite}
+  .hint{display:inline-block;margin:4px 6px;padding:4px 10px;border:1px solid #fff8c8;border-radius:6px;font-size:min(3.4vw,15px)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+  #flash{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:4}
+  #rotate{display:none}
+  @media (orientation:portrait){#rotate{display:flex}}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="score">0</div>
+  <div id="combo"></div>
+  <div id="dist">0 m<br><span style="font-size:13px;letter-spacing:2px">LEVEL 0</span></div>
+  <div id="trick"></div>
+  <div id="mirrorLbl">BEHIND YOU</div>
+  <div id="threatLbl">IT IS CLOSE</div>
+  <div id="threat"><div id="threatFill"></div></div>
+</div>
+<div id="flash"></div>
+
+<div id="start" class="overlay">
+  <h1>BACKROOMS</h1>
+  <h2>SKATE</h2>
+  <p>You noclipped out of reality... with your board.<br>Keep skating. Don't stop. Don't look back.</p>
+  <p>
+    <span class="hint">LEFT side: drag to steer</span>
+    <span class="hint">RIGHT side: tap = OLLIE</span><br>
+    <span class="hint">swipe ← KICKFLIP</span>
+    <span class="hint">swipe → SHUVIT</span>
+    <span class="hint">swipe ↓ INDY GRAB</span>
+  </p>
+  <p>Ollie the puddles. Grind the pipes. Land tricks to stay ahead of <b>it</b>.</p>
+  <div class="go">TAP TO SKATE</div>
+  <p id="best" style="opacity:.7"></p>
+</div>
+
+<div id="over" class="overlay" style="display:none">
+  <h1 style="color:#c0202a;text-shadow:0 0 22px #600">IT FOUND YOU</h1>
+  <p id="overScore" style="font-size:26px"></p>
+  <p id="overDist"></p>
+  <div class="go">TAP TO TRY AGAIN</div>
+</div>
+
+<div id="rotate" class="overlay" style="z-index:9">
+  <h2>TURN YOUR iPAD SIDEWAYS</h2>
+  <p>Backrooms Skate plays in landscape.</p>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- constants ----------
+const HALL_W = 16;          // total width
+const HALF = HALL_W / 2;
+const CEIL_H = 3.2;
+const CHUNK_L = 40;
+const AHEAD_CHUNKS = 5;
+const GRAVITY = 30;
+const BASE_SPEED = 11;
+const MAX_SPEED = 24;
+const FOG_COLOR = 0xcbb85a;
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(FOG_COLOR);
+scene.fog = new THREE.Fog(FOG_COLOR, 12, 70);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 120);
+const mirrorCam = new THREE.PerspectiveCamera(60, 2.4, 0.1, 80);
+
+scene.add(new THREE.HemisphereLight(0xfff2b0, 0x6a5a1c, 1.35));
+const dir = new THREE.DirectionalLight(0xfff0a0, 0.35);
+dir.position.set(2, 8, -3);
+scene.add(dir);
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// ---------- textures ----------
+const loader = new THREE.TextureLoader();
+function tex(file, rx, ry) {
+  const t = loader.load(file);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter;
+  return t;
+}
+const carpetTex = tex('textures/backrooms_carpet.png', HALL_W / 2, CHUNK_L / 2);
+const ceilingTex = tex('textures/backrooms_ceiling.png', HALL_W / 1.2, CHUNK_L / 1.2);
+const wallTex = tex('textures/backrooms_wallpaper.png', CHUNK_L / 2.5, CEIL_H / 2.5);
+const wallTexShort = tex('textures/backrooms_wallpaper.png', 2, CEIL_H / 2.5);
+
+const M = {
+  carpet: new THREE.MeshLambertMaterial({ map: carpetTex }),
+  ceiling: new THREE.MeshLambertMaterial({ map: ceilingTex }),
+  wall: new THREE.MeshLambertMaterial({ map: wallTex }),
+  wallShort: new THREE.MeshLambertMaterial({ map: wallTexShort }),
+  light: new THREE.MeshBasicMaterial({ color: 0xfffbe0 }),
+  puddle: new THREE.MeshLambertMaterial({ color: 0x3a3418, transparent: true, opacity: 0.85 }),
+  tile: new THREE.MeshLambertMaterial({ color: 0xd9d2b0 }),
+  pipe: new THREE.MeshLambertMaterial({ color: 0x7c7c74 }),
+  pipeDark: new THREE.MeshLambertMaterial({ color: 0x4a4a44 }),
+  shirt: new THREE.MeshLambertMaterial({ color: 0x2f7dd1 }),
+  pants: new THREE.MeshLambertMaterial({ color: 0x2a2a30 }),
+  skin: new THREE.MeshLambertMaterial({ color: 0xe6b58b }),
+  hair: new THREE.MeshLambertMaterial({ color: 0x3b2413 }),
+  deck: new THREE.MeshLambertMaterial({ color: 0x2b1b14 }),
+  deckTop: new THREE.MeshLambertMaterial({ color: 0x111111 }),
+  wheel: new THREE.MeshLambertMaterial({ color: 0xf2f0e6 }),
+  entity: new THREE.MeshLambertMaterial({ color: 0x0b0a08 }),
+  entityFace: new THREE.MeshBasicMaterial({ color: 0xf4f0e0 }),
+  eye: new THREE.MeshBasicMaterial({ color: 0x000000 }),
+};
+
+// ---------- world generation ----------
+const chunks = [];
+let nextChunkZ = 0;
+let chunkIndex = 0;
+const box = (w, h, d, mat) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+
+function makeChunk(z0, idx) {
+  const g = new THREE.Group();
+  const obs = [];
+
+  // floor / ceiling / walls
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, CHUNK_L), M.carpet);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, z0 + CHUNK_L / 2); g.add(floor);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, CHUNK_L), M.ceiling);
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(0, CEIL_H, z0 + CHUNK_L / 2); g.add(ceil);
+  for (const s of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK_L, CEIL_H), M.wall);
+    w.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2;
+    w.position.set(s * HALF, CEIL_H / 2, z0 + CHUNK_L / 2); g.add(w);
+  }
+  // fluorescent panels
+  for (let z = 4; z < CHUNK_L; z += 8) for (const x of [-4.5, 4.5]) {
+    const l = box(1.2, 0.06, 2.6, M.light); l.position.set(x, CEIL_H - 0.03, z0 + z); g.add(l);
+  }
+
+  const difficulty = Math.min(1, idx / 30);
+  const r = Math.random;
+  const rx = (margin = 2) => (r() * 2 - 1) * (HALF - margin);
+
+  function pillar(x, z, w = 1.2, d = 1.2) {
+    const m = box(w, CEIL_H, d, M.wallShort); m.position.set(x, CEIL_H / 2, z); g.add(m);
+    obs.push({ type: 'solid', x, z, w, d, h: CEIL_H });
+  }
+  function wallStub(x, z, w, d) { pillar(x, z, w, d); }
+  function puddle(z, w, d) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), M.puddle);
+    p.rotation.x = -Math.PI / 2; p.position.set(0, 0.01, z); g.add(p);
+    obs.push({ type: 'puddle', x: 0, z, w, d });
+  }
+  function kicker(x, z) {
+    const k = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 2.2), M.tile);
+    k.position.set(x, 0.32, z); k.rotation.x = -0.32; g.add(k);
+    const s = box(0.3, 0.6, 0.3, M.pipeDark); s.position.set(x, 0.3, z + 0.9); g.add(s);
+    obs.push({ type: 'kicker', x, z, w: 1.8, d: 2.2 });
+  }
+  function rail(x, z, len) {
+    const h = 0.55;
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 8), M.pipe);
+    p.rotation.x = Math.PI / 2; p.position.set(x, h, z); g.add(p);
+    for (const dz of [-len / 2 + 0.4, len / 2 - 0.4]) {
+      const leg = box(0.12, h, 0.12, M.pipeDark); leg.position.set(x, h / 2, z + dz); g.add(leg);
+    }
+    obs.push({ type: 'rail', x, z, w: 0.9, d: len, h });
+  }
+  function doorWall(z, gapX, gapW = 3.2) {
+    const leftW = (gapX - gapW / 2) + HALF;
+    const rightW = HALF - (gapX + gapW / 2);
+    if (leftW > 0.2) wallStub(-HALF + leftW / 2, z, leftW, 0.4);
+    if (rightW > 0.2) wallStub(HALF - rightW / 2, z, rightW, 0.4);
+  }
+
+  // Layout templates
+  const T = idx < 2 ? 'warmup' : ['pillars', 'puddles', 'rails', 'doors', 'park', 'mixed'][Math.floor(r() * 6)];
+  if (T === 'warmup') {
+    pillar((Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 2), z0 + 20);
+  } else if (T === 'pillars') {
+    const n = 3 + Math.floor(difficulty * 4);
+    for (let i = 0; i < n; i++) pillar(rx(2), z0 + 5 + (i / n) * 32 + r() * 3);
+  } else if (T === 'puddles') {
+    puddle(z0 + 12, HALL_W, 2.4 + difficulty * 1.2);
+    pillar(rx(3), z0 + 22);
+    puddle(z0 + 31, HALL_W, 2.4 + difficulty * 1.6);
+  } else if (T === 'rails') {
+    rail(rx(3), z0 + 12, 8);
+    rail(rx(3), z0 + 27, 9);
+    pillar(rx(3), z0 + 36);
+  } else if (T === 'doors') {
+    doorWall(z0 + 10, rx(3));
+    doorWall(z0 + 25, rx(3));
+    puddle(z0 + 35, HALL_W, 2.2);
+  } else if (T === 'park') {
+    const x = rx(3);
+    kicker(x, z0 + 8);
+    puddle(z0 + 12.5, HALL_W, 3 + difficulty * 2);
+    rail(-x * 0.5, z0 + 26, 10);
+    wallStub(-HALF + 2, z0 + 34, 4, 0.4);
+  } else {
+    pillar(rx(3), z0 + 6);
+    rail(rx(3), z0 + 16, 7);
+    puddle(z0 + 26, HALL_W, 2.6 + difficulty);
+    kicker(rx(4), z0 + 34);
+  }
+
+  scene.add(g);
+  return { group: g, z0, obs };
+}
+function ensureChunks(playerZ) {
+  while (nextChunkZ < playerZ + AHEAD_CHUNKS * CHUNK_L) {
+    chunks.push(makeChunk(nextChunkZ, chunkIndex++));
+    nextChunkZ += CHUNK_L;
+  }
+  while (chunks.length && chunks[0].z0 + CHUNK_L < playerZ - 45) {
+    const c = chunks.shift();
+    scene.remove(c.group);
+    c.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  }
+}
+
+// ---------- skater ----------
+const skater = new THREE.Group();
+const boardG = new THREE.Group();
+const bodyG = new THREE.Group();
+skater.add(boardG, bodyG);
+{
+  const deck = box(0.3, 0.05, 0.9, M.deck); deck.position.y = 0.13; boardG.add(deck);
+  const grip = box(0.28, 0.012, 0.88, M.deckTop); grip.position.y = 0.16; boardG.add(grip);
+  for (const [x, z] of [[-0.1, 0.3], [0.1, 0.3], [-0.1, -0.3], [0.1, -0.3]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8), M.wheel);
+    w.rotation.z = Math.PI / 2; w.position.set(x, 0.06, z); boardG.add(w);
+  }
+  const legL = box(0.16, 0.5, 0.16, M.pants); legL.position.set(-0.1, 0.42, 0.18); bodyG.add(legL);
+  const legR = box(0.16, 0.5, 0.16, M.pants); legR.position.set(0.1, 0.42, -0.18); bodyG.add(legR);
+  const torso = box(0.4, 0.5, 0.26, M.shirt); torso.position.set(0, 0.92, 0); bodyG.add(torso);
+  const armL = box(0.1, 0.42, 0.1, M.skin); armL.position.set(-0.28, 0.9, 0); armL.rotation.z = 0.35; bodyG.add(armL);
+  const armR = box(0.1, 0.42, 0.1, M.skin); armR.position.set(0.28, 0.9, 0); armR.rotation.z = -0.35; bodyG.add(armR);
+  const head = box(0.26, 0.26, 0.26, M.skin); head.position.set(0, 1.32, 0); bodyG.add(head);
+  const hair = box(0.28, 0.1, 0.28, M.hair); hair.position.set(0, 1.47, 0); bodyG.add(hair);
+  bodyG.rotation.y = -Math.PI / 2 + 0.35; // sideways stance
+}
+scene.add(skater);
+
+// ---------- entity ----------
+const entity = new THREE.Group();
+{
+  const body = box(0.5, 2.6, 0.4, M.entity); body.position.y = 1.5; entity.add(body);
+  const head = box(0.42, 0.5, 0.42, M.entity); head.position.y = 3.05; entity.add(head);
+  const face = box(0.3, 0.36, 0.05, M.entityFace); face.position.set(0, 3.05, -0.22); entity.add(face);
+  for (const x of [-0.08, 0.08]) { const e = box(0.06, 0.1, 0.02, M.eye); e.position.set(x, 3.1, -0.25); entity.add(e); }
+  const mouth = box(0.14, 0.05, 0.02, M.eye); mouth.position.set(0, 2.94, -0.25); entity.add(mouth);
+  for (const s of [-1, 1]) { const a = box(0.12, 1.6, 0.12, M.entity); a.position.set(s * 0.36, 1.7, 0); entity.add(a); }
+}
+scene.add(entity);
+
+// ---------- audio (generated) ----------
+let AC = null, humGain, rollGain, grindGain, rollSrc, grindSrc;
+function initAudio() {
+  if (AC) return;
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  const master = AC.createGain(); master.gain.value = 0.6; master.connect(AC.destination);
+  // fluorescent hum
+  const hum = AC.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 100;
+  const humF = AC.createBiquadFilter(); humF.type = 'lowpass'; humF.frequency.value = 260;
+  humGain = AC.createGain(); humGain.gain.value = 0.05;
+  hum.connect(humF).connect(humGain).connect(master); hum.start();
+  const flick = AC.createOscillator(); flick.frequency.value = 7.3;
+  const flickG = AC.createGain(); flickG.gain.value = 0.02;
+  flick.connect(flickG).connect(humGain.gain); flick.start();
+  // noise buffer
+  const buf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
+  const d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // rolling wheels
+  rollSrc = AC.createBufferSource(); rollSrc.buffer = buf; rollSrc.loop = true;
+  const rollF = AC.createBiquadFilter(); rollF.type = 'lowpass'; rollF.frequency.value = 500;
+  rollGain = AC.createGain(); rollGain.gain.value = 0;
+  rollSrc.connect(rollF).connect(rollGain).connect(master); rollSrc.start();
+  // grinding
+  grindSrc = AC.createBufferSource(); grindSrc.buffer = buf; grindSrc.loop = true;
+  const grindF = AC.createBiquadFilter(); grindF.type = 'bandpass'; grindF.frequency.value = 2400; grindF.Q.value = 4;
+  grindGain = AC.createGain(); grindGain.gain.value = 0;
+  grindSrc.connect(grindF).connect(grindGain).connect(master); grindSrc.start();
+  window._noise = buf; window._master = master;
+}
+function sfx(kind) {
+  if (!AC) return;
+  const t = AC.currentTime;
+  const src = AC.createBufferSource(); src.buffer = window._noise;
+  const f = AC.createBiquadFilter(); const g = AC.createGain();
+  src.connect(f).connect(g).connect(window._master);
+  if (kind === 'pop') { f.type = 'highpass'; f.frequency.value = 1200; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08); }
+  else if (kind === 'land') { f.type = 'lowpass'; f.frequency.value = 300; g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15); }
+  else if (kind === 'bail') { f.type = 'lowpass'; f.frequency.value = 180; g.gain.setValueAtTime(1, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5); }
+  else if (kind === 'splash') { f.type = 'bandpass'; f.frequency.value = 900; g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4); }
+  src.start(t); src.stop(t + 0.6);
+  if (kind === 'caught') {
+    const o = AC.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(40, t + 1.2);
+    const og = AC.createGain(); og.gain.setValueAtTime(0.4, t); og.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+    o.connect(og).connect(window._master); o.start(t); o.stop(t + 1.3);
+  }
+}
+
+// ---------- game state ----------
+const P = {};
+let state = 'start';
+let score = 0, best = +(localStorage.getItem('brs_best') || 0);
+let threat = 0; // 0..1, 1 = caught
+let lastT = 0;
+const $ = id => document.getElementById(id);
+$('best').textContent = best ? `BEST: ${best}` : '';
+
+function reset() {
+  P.x = 0; P.z = 4; P.y = 0; P.vy = 0; P.speed = BASE_SPEED;
+  P.targetX = 0; P.air = false; P.grind = null; P.bail = 0;
+  P.trick = null; P.trickT = 0; P.trickDone = true; P.airTricks = [];
+  P.combo = 0; P.comboPts = 0; P.comboTimer = 0; P.lean = 0;
+  score = 0; threat = 0.15;
+  for (const c of chunks) { scene.remove(c.group); }
+  chunks.length = 0; nextChunkZ = -CHUNK_L; chunkIndex = 0;
+  ensureChunks(P.z);
+  boardG.rotation.set(0, 0, 0); bodyG.position.set(0, 0, 0); bodyG.rotation.set(0, -Math.PI / 2 + 0.35, 0); bodyG.scale.set(1, 1, 1);
+  updateHUD();
+}
+
+let trickTimer;
+function showTrick(text) {
+  const el = $('trick'); el.textContent = text; el.classList.add('show');
+  clearTimeout(trickTimer); trickTimer = setTimeout(() => el.classList.remove('show'), 900);
+}
+function updateHUD() {
+  $('score').textContent = Math.floor(score);
+  $('combo').textContent = P.combo > 0 ? `${P.comboPts} x ${P.combo}` : '';
+  $('dist').innerHTML = `${Math.floor(P.z)} m<br><span style="font-size:13px;letter-spacing:2px">LEVEL 0</span>`;
+  $('threatFill').style.width = `${Math.floor(threat * 100)}%`;
+  $('threatLbl').style.opacity = threat > 0.7 ? 1 : 0.3;
+}
+
+// ---------- input ----------
+let steerTouch = null, trickTouch = null;
+const cv = renderer.domElement;
+function begin() {
+  initAudio(); if (AC.state === 'suspended') AC.resume();
+  if (state === 'start' || state === 'over') {
+    $('start').style.display = 'none'; $('over').style.display = 'none';
+    reset(); state = 'play';
+  }
+}
+addEventListener('pointerdown', e => {
+  if (state !== 'play') { begin(); return; }
+  if (e.clientX < innerWidth / 2) { if (!steerTouch) steerTouch = { id: e.pointerId, x0: e.clientX, px0: P.targetX }; }
+  else if (!trickTouch) trickTouch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now() };
+});
+addEventListener('pointermove', e => {
+  if (steerTouch && e.pointerId === steerTouch.id) {
+    P.targetX = THREE.MathUtils.clamp(steerTouch.px0 + (e.clientX - steerTouch.x0) / (innerWidth * 0.22) * HALF, -HALF + 0.8, HALF - 0.8);
+  }
+});
+function endPointer(e) {
+  if (steerTouch && e.pointerId === steerTouch.id) steerTouch = null;
+  if (trickTouch && e.pointerId === trickTouch.id) {
+    const dx = e.clientX - trickTouch.x0, dy = e.clientY - trickTouch.y0;
+    trickTouch = null;
+    if (state !== 'play') return;
+    const mag = Math.hypot(dx, dy);
+    if (mag < 18) doTrick('ollie');
+    else if (Math.abs(dx) > Math.abs(dy)) doTrick(dx < 0 ? 'kickflip' : 'shuvit');
+    else doTrick(dy < 0 ? 'ollie' : 'grab');
+  }
+}
+addEventListener('pointerup', endPointer); addEventListener('pointercancel', endPointer);
+// keyboard (desktop testing)
+const keys = {};
+addEventListener('keydown', e => {
+  if (state !== 'play') { if (e.code === 'Space' || e.code === 'Enter') begin(); return; }
+  keys[e.code] = true;
+  if (e.repeat) return;
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') doTrick('ollie');
+  if (e.code === 'KeyQ') doTrick('kickflip');
+  if (e.code === 'KeyE') doTrick('shuvit');
+  if (e.code === 'KeyS' || e.code === 'ArrowDown') doTrick('grab');
+});
+addEventListener('keyup', e => keys[e.code] = false);
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---------- tricks ----------
+const TRICKS = { ollie: { pts: 10, dur: 0 }, kickflip: { pts: 100, dur: 0.45 }, shuvit: { pts: 80, dur: 0.45 }, grab: { pts: 60, dur: 0.5 } };
+function ollie(power = 1) {
+  P.vy = 9.2 * power; P.air = true;
+  if (P.grind) { cashGrind(); P.grind = null; }
+  sfx('pop');
+}
+function doTrick(name) {
+  if (P.bail > 0) return;
+  if (!P.air) {                       // grounded or grinding: pop first
+    ollie();
+    if (name === 'ollie') { if (!P.grind) { P.airTricks.push('ollie'); showTrick('OLLIE'); } return; }
+  } else if (name === 'ollie' || !P.trickDone) return;
+  P.trick = name; P.trickT = 0; P.trickDone = false;
+  P.airTricks.push(name);
+}
+function trickLabel(list) {
+  const names = { ollie: 'OLLIE', kickflip: 'KICKFLIP', shuvit: 'POP SHUVIT', grab: 'INDY GRAB', grind: '50-50 GRIND', kicker: 'TILE LAUNCH' };
+  return list.map(n => names[n] || n).join(' + ');
+}
+function land() {
+  P.air = false; P.y = 0; P.vy = 0;
+  if (!P.trickDone) { bail('SKETCHY LANDING'); return; }
+  sfx('land');
+  const tricks = P.airTricks.filter(t => t !== 'ollie' || P.airTricks.length === 1);
+  let pts = 0; for (const t of P.airTricks) pts += TRICKS[t]?.pts || 0;
+  if (tricks.length) {
+    P.combo += tricks.length; P.comboPts += pts;
+    score += pts * Math.min(P.combo, 8); P.comboTimer = 2.5;
+    showTrick(trickLabel(tricks) + (P.combo > 1 ? `  x${P.combo}` : ''));
+    threat = Math.max(0, threat - 0.045 * tricks.length);
+    P.speed = Math.min(MAX_SPEED, P.speed + 0.4 * tricks.length);
+  }
+  P.airTricks = [];
+}
+function cashGrind() {
+  const pts = Math.floor(P.grind.len * 12);
+  P.combo += 1; P.comboPts += pts; score += pts * Math.min(P.combo, 8); P.comboTimer = 2.5;
+  showTrick(`50-50 GRIND  ${Math.floor(P.grind.len)}m` + (P.combo > 1 ? `  x${P.combo}` : ''));
+  threat = Math.max(0, threat - 0.06);
+  if (grindGain) grindGain.gain.value = 0;
+}
+function bail(reason) {
+  if (P.bail > 0) return;
+  P.bail = 1.1; P.air = false; P.y = 0; P.vy = 0; P.grind = null;
+  P.trick = null; P.trickDone = true; P.airTricks = [];
+  P.combo = 0; P.comboPts = 0;
+  P.speed = BASE_SPEED * 0.45;
+  threat = Math.min(1, threat + 0.15);
+  showTrick(reason || 'BAILED');
+  sfx(reason === 'SPLASH' ? 'splash' : 'bail');
+  if (grindGain) grindGain.gain.value = 0;
+  $('flash').style.opacity = 0.5; setTimeout(() => $('flash').style.opacity = 0, 120);
+}
+function gameOver() {
+  state = 'over'; sfx('caught');
+  if (score > best) { best = Math.floor(score); localStorage.setItem('brs_best', best); }
+  $('overScore').textContent = `SCORE ${Math.floor(score)}   BEST ${best}`;
+  $('overDist').textContent = `You skated ${Math.floor(P.z)} m into Level 0.`;
+  $('flash').style.opacity = 1;
+  setTimeout(() => { $('flash').style.opacity = 0; $('over').style.display = 'flex'; }, 600);
+  if (rollGain) rollGain.gain.value = 0;
+}
+
+// ---------- physics ----------
+const tmp = new THREE.Vector3();
+function overlap(o, px, pz, pr = 0.3) {
+  return Math.abs(px - o.x) < o.w / 2 + pr && Math.abs(pz - o.z) < o.d / 2 + pr;
+}
+function step(dt) {
+  // keyboard steer
+  if (keys.ArrowLeft || keys.KeyA) P.targetX = Math.max(-HALF + 0.8, P.targetX - 12 * dt);
+  if (keys.ArrowRight || keys.KeyD) P.targetX = Math.min(HALF - 0.8, P.targetX + 12 * dt);
+
+  if (P.bail > 0) { P.bail -= dt; if (P.bail <= 0) { P.bail = 0; } }
+  else P.speed = Math.min(MAX_SPEED, P.speed + 0.9 * dt);
+  if (P.combo > 0 && !P.air && !P.grind) { P.comboTimer -= dt; if (P.comboTimer <= 0) { P.combo = 0; P.comboPts = 0; } }
+
+  const prevZ = P.z;
+  P.z += P.speed * dt;
+  const steerK = P.grind ? 0 : 9;
+  const dx = (P.targetX - P.x) * Math.min(1, steerK * dt);
+  P.x += dx;
+  P.lean += ((dx / dt) / 12 - P.lean) * Math.min(1, 8 * dt);
+  if (P.grind) P.x += (P.grind.x - P.x) * Math.min(1, 12 * dt);
+
+  // air
+  if (P.air) {
+    P.vy -= GRAVITY * dt; P.y += P.vy * dt;
+    if (!P.trickDone) {
+      P.trickT += dt;
+      if (P.trickT >= TRICKS[P.trick].dur) { P.trickDone = true; boardG.rotation.set(0, 0, 0); bodyG.scale.set(1, 1, 1); bodyG.position.y = 0; }
+    }
+    // land on rail?
+    if (P.vy < 0) for (const c of chunks) for (const o of c.obs) {
+      if (o.type === 'rail' && Math.abs(P.x - o.x) < 0.5 && Math.abs(P.z - o.z) < o.d / 2 && P.y <= o.h + 0.08 && P.y > o.h - 0.25) {
+        if (!P.trickDone) { bail('SKETCHY LANDING'); return; }
+        P.air = false; P.vy = 0; P.y = o.h;
+        // cash the air tricks into the combo first
+        let pts = 0; for (const t of P.airTricks) pts += TRICKS[t]?.pts || 0;
+        const real = P.airTricks.filter(t => t !== 'ollie');
+        if (real.length) { P.combo += real.length; P.comboPts += pts; score += pts * Math.min(P.combo, 8); P.comboTimer = 2.5; }
+        P.airTricks = [];
+        P.grind = { x: o.x, endZ: o.z + o.d / 2, h: o.h, len: 0 };
+        sfx('land'); if (grindGain) grindGain.gain.value = 0.25;
+        showTrick('50-50 GRIND');
+        return;
+      }
+    }
+    if (P.y <= 0) land();
+  } else if (P.grind) {
+    P.grind.len += P.z - prevZ; P.y = P.grind.h;
+    if (P.z > P.grind.endZ) { cashGrind(); P.grind = null; P.air = true; P.vy = 2; }
+  }
+
+  // obstacles
+  for (const c of chunks) {
+    if (c.z0 > P.z + 3 || c.z0 + CHUNK_L < P.z - 3) continue;
+    for (const o of c.obs) {
+      if (o.type === 'solid') {
+        if (overlap(o, P.x, P.z) && P.y < o.h) {
+          // side-scrape if only slightly overlapping in x
+          bail('WALL');
+          // slide out to the nearest open side of the obstacle
+          const left = o.x - o.w / 2 - 0.5, right = o.x + o.w / 2 + 0.5;
+          let nx = (P.x - left < right - P.x) ? left : right;
+          if (nx < -HALF + 0.8) nx = right; if (nx > HALF - 0.8) nx = left;
+          P.x = P.targetX = nx; return;
+        }
+      } else if (o.type === 'puddle') {
+        if (!P.air && !P.grind && P.y < 0.05 && overlap(o, P.x, P.z, 0)) { bail('SPLASH'); return; }
+      } else if (o.type === 'kicker') {
+        if (!P.air && !P.grind && overlap(o, P.x, P.z, 0.1) && P.z > o.z + 0.4 && P.bail === 0) {
+          ollie(1.35); P.airTricks.push('kicker'); showTrick('TILE LAUNCH');
+        }
+      }
+    }
+  }
+
+  // entity / threat
+  const creep = 0.012 + 0.03 * Math.min(1, P.z / 2000);
+  threat += creep * dt * (P.bail > 0 ? 3 : 1);
+  if (threat >= 1) { gameOver(); return; }
+
+  ensureChunks(P.z);
+}
+
+// ---------- visuals ----------
+function updateVisuals(t, dt) {
+  skater.position.set(P.x, P.y, P.z);
+  skater.rotation.z = -P.lean * 0.35;
+  skater.rotation.y = -P.lean * 0.25;
+  if (P.bail > 0) {
+    bodyG.rotation.x = Math.min(1.4, (1.1 - P.bail) * 4);
+    bodyG.position.y = -0.1; boardG.rotation.z = 0.6;
+  } else {
+    bodyG.rotation.x = 0; boardG.rotation.z = boardG.rotation.z * 0.7;
+    if (P.air && !P.trickDone) {
+      const k = P.trickT / TRICKS[P.trick].dur;
+      if (P.trick === 'kickflip') boardG.rotation.z = k * Math.PI * 2;
+      if (P.trick === 'shuvit') boardG.rotation.y = k * Math.PI;
+      if (P.trick === 'grab') { bodyG.scale.y = 0.75; bodyG.position.y = 0.15; }
+    } else if (!P.air) { boardG.rotation.y = 0; }
+    // crouch before/after
+    const crouch = P.grind ? 0.9 : (P.air ? 1.0 : 0.96 + Math.sin(t * 4) * 0.01);
+    if (P.trickDone) bodyG.scale.y = crouch;
+    // wheel wobble when grounded
+    if (!P.air && !P.grind) boardG.position.y = Math.sin(t * 40) * 0.006; else boardG.position.y = 0;
+  }
+  bodyG.position.y = bodyG.scale.y < 1 && P.trick === 'grab' && !P.trickDone ? 0.15 : 0;
+
+  // entity
+  const back = 4 + (1 - threat) * 26;
+  entity.position.set(entity.position.x + (P.x - entity.position.x) * 0.05, 0, P.z - back);
+  entity.position.y = Math.sin(t * 9) * 0.05;
+  entity.rotation.z = Math.sin(t * 3) * 0.05;
+
+  // camera
+  const camT = tmp.set(P.x * 0.7 + 1.7, 2.7 + P.y * 0.3, P.z - 5.4);
+  camera.position.lerp(camT, Math.min(1, 6 * dt));
+  camera.lookAt(P.x * 0.5 + 0.3, 0.8 + P.y * 0.5, P.z + 7);
+  if (threat > 0.75) camera.position.x += (Math.random() - 0.5) * 0.04 * (threat - 0.75) * 4;
+  mirrorCam.position.set(P.x, 1.6, P.z - 1.5);
+  mirrorCam.lookAt(entity.position.x, 1.6, P.z - 20);
+
+  // audio
+  if (AC) {
+    rollGain.gain.value = state === 'play' && !P.air && !P.grind && P.bail === 0 ? 0.08 * (P.speed / MAX_SPEED) : 0;
+    humGain.gain.value = 0.05 + threat * 0.08;
+  }
+}
+
+// ---------- loop ----------
+function frame(t) {
+  requestAnimationFrame(frame); window.__dbg && window.__dbg.frames++;
+  const now = t / 1000; let dt = Math.min(0.05, now - lastT || 0.016); lastT = now;
+  if (state === 'play') { step(dt); updateVisuals(now, dt); updateHUD(); }
+  else if (state === 'start') { P.z = (P.z || 4) + dt * 2; skater.position.z = P.z; camera.position.set(0, 1.8, P.z - 5); camera.lookAt(0, 1, P.z + 8); entity.position.set(0, 0, P.z - 22); ensureChunks(P.z); }
+
+  const W = innerWidth, H = innerHeight;
+  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  renderer.render(scene, camera);
+  if (state === 'play') {
+    const mw = Math.floor(W * 0.26), mh = Math.floor(mw / 2.4);
+    const mx = Math.floor((W - mw) / 2), my = H - mh - 8;
+    renderer.setViewport(mx, my, mw, mh); renderer.setScissor(mx, my, mw, mh);
+    renderer.render(scene, mirrorCam);
+  }
+}
+P.z = 4; reset(); state = 'start';
+window.__dbg = { P, get state() { return state; }, frames: 0 };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
