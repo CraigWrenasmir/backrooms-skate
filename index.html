@@ -49,6 +49,8 @@
   .diff{display:flex;gap:10px;margin:10px 0 4px}
   .diff div{padding:8px 16px;border:2px solid #fff8c8;border-radius:8px;font-size:min(3.6vw,16px);letter-spacing:2px;opacity:.6;cursor:pointer}
   .diff div.sel{opacity:1;border-color:#e8d36a;color:#e8d36a;background:rgba(232,211,106,.15)}
+  #threat,#threatLbl,#mirrorLbl,#boostBtn{visibility:hidden}
+  body.playing #threat,body.playing #threatLbl,body.playing #mirrorLbl,body.playing #boostBtn{visibility:visible}
   #okBtn{display:inline-block;margin-top:6px;font-size:22px;padding:10px 40px;border:2px solid #e8d36a;border-radius:8px;cursor:pointer}
 </style>
 </head>
@@ -77,7 +79,7 @@
     <span class="hint">swipe → SHUVIT</span>
     <span class="hint">swipe ↓ INDY GRAB</span>
   </p>
-  <p>Ollie the puddles. Grind the pipes. When the tunnels appear, choose wisely.</p>
+  <p>Ollie the puddles. Grind the pipes. When the tunnels appear, choose wisely — one of them is <b>THE VOID</b>.<br>Reach <b>5,000 m</b> to noclip out.</p>
   <p style="letter-spacing:3px;margin-top:10px">HOW SCARY IS <b>IT</b>?</p>
   <div class="diff" id="diff"><div data-d="easy">EASY</div><div data-d="medium">MEDIUM</div><div data-d="hard">HARD</div></div>
   <p style="font-size:min(3vw,13px);opacity:.7" id="diffHint"></p>
@@ -86,7 +88,8 @@
 </div>
 
 <div id="over" class="overlay" style="display:none">
-  <h1 style="color:#c0202a;text-shadow:0 0 22px #600">IT FOUND YOU</h1>
+  <h1 id="overTitle" style="color:#c0202a;text-shadow:0 0 22px #600">IT FOUND YOU</h1>
+  <p id="overSub" style="display:none"></p>
   <p id="overScore" style="font-size:24px"></p>
   <p id="overDist"></p>
   <div id="entryWrap">
@@ -114,6 +117,7 @@ const HALL_W = 16, HALF = HALL_W / 2, CEIL_H = 3.2;
 const CHUNK_L = 40, AHEAD = 5;
 const LEVEL_LEN = 9;            // room chunks per level before a junction
 const GRAVITY = 30, BASE_SPEED = 11, MAX_SPEED = 24;
+const WIN_DIST = 5000;
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -340,7 +344,7 @@ function makeJunctionChunk(z0, fromLevel) {
   shell(g, wallZ, LEVELS.tunnel, tlen);
   const colors = TUNNEL_COLORS.slice().sort(() => rnd() - 0.5);
   const dests = ROOM_IDS.filter(id => id !== fromLevel).sort(() => rnd() - 0.5).slice(0, 3);
-  const cursedIdx = Math.floor(rnd() * 3);
+  const voidIdx = Math.floor(rnd() * 3);
   const tunnels = [];
   const tw = HALL_W / 3;
   for (let i = 0; i < 3; i++) {
@@ -350,7 +354,7 @@ function makeJunctionChunk(z0, fromLevel) {
     for (const s of [-1, 1]) { const post = box(0.3, CEIL_H - 0.7, 0.3, glow); post.position.set(cx + s * (tw / 2 - 0.45), (CEIL_H - 0.7) / 2, wallZ); g.add(post); }
     const head = box(tw, 0.5, 0.4, m.wallShort); head.position.set(cx, CEIL_H - 0.2, wallZ); g.add(head);
     for (let z = wallZ + 4; z < z0 + len; z += 6) { const s = box(0.1, 0.1, 3, glow); s.position.set(cx, CEIL_H - 0.15, z); g.add(s); }
-    tunnels.push({ x: cx, w: tw, color: col, dest: dests[i], cursed: i === cursedIdx });
+    tunnels.push({ x: cx, w: tw, color: col, dest: dests[i], isVoid: i === voidIdx });
   }
   for (let i = 1; i < 3; i++) {
     const x = -HALF + tw * i;
@@ -456,13 +460,13 @@ let state = 'start', score = 0, threat = 0, lastT = 0, cursedTimer = 0;
 const $ = id => document.getElementById(id);
 
 function reset() {
-  Object.assign(P, { x: 0, z: 4, y: 0, vy: 0, speed: BASE_SPEED, targetX: 0, air: false, grind: null, bail: 0, trick: null, trickT: 0, trickDone: true, airTricks: [], combo: 0, comboPts: 0, comboTimer: 0, lean: 0, bounds: null, boosts: 0, boostT: 0, slowT: 0 });
+  Object.assign(P, { x: 0, z: 4, y: 0, vy: 0, speed: BASE_SPEED, targetX: 0, air: false, grind: null, bail: 0, trick: null, trickT: 0, trickDone: true, airTricks: [], combo: 0, comboPts: 0, comboTimer: 0, lean: 0, bounds: null, boosts: 0, boostT: 0, slowT: 0, voidT: 0, falling: false });
   score = 0; threat = 0.15; cursedTimer = 0;
   for (const c of chunks) scene.remove(c.group);
   chunks.length = 0; nextChunkZ = -CHUNK_L; chunkIndex = 0; roomsInLevel = 0; genLevel = 'level0'; pendingJunction = null;
-  applyLevel('level0');
+  applyLevel('level0'); humMute = false;
   for (let i = 0; i < 4; i++) ensureChunks(P.z);
-  boardG.rotation.set(0, 0, 0); bodyG.position.set(0, 0, 0); bodyG.rotation.set(0, -Math.PI / 2 + 0.35, 0); bodyG.scale.set(1, 1, 1);
+  boardG.rotation.set(0, 0, 0); boardG.position.set(0, 0, 0); skater.rotation.set(0, 0, 0); bodyG.position.set(0, 0, 0); bodyG.rotation.set(0, -Math.PI / 2 + 0.35, 0); bodyG.scale.set(1, 1, 1);
   $('banner').classList.remove('show');
   updateHUD();
 }
@@ -472,7 +476,8 @@ function showBanner(text, ms = 2600, color = '#e8d36a') { const el = $('banner')
 function updateHUD() {
   $('score').textContent = Math.floor(score);
   $('combo').textContent = P.combo > 0 ? `${P.comboPts} x ${P.combo}` : '';
-  $('dist').innerHTML = `${Math.floor(P.z)} m<br><small>${LEVELS[curLevelId].name}</small>`;
+  $('dist').innerHTML = `${Math.floor(P.z)} m<br><small>${P.falling ? 'THE VOID' : (state === 'won' ? 'OUTSIDE' : LEVELS[curLevelId].name)}</small>`;
+  document.body.classList.toggle('playing', state === 'play');
   $('threatFill').style.width = `${Math.floor(threat * 100)}%`;
   $('threatLbl').style.opacity = threat > 0.7 ? 1 : 0.3;
   const bb = $('boostBtn'); bb.className = P.boostT > 0 ? 'active' : (P.boosts > 0 ? 'ready' : ''); $('boostN').textContent = P.boosts > 0 ? '×' + P.boosts : '';
@@ -484,7 +489,7 @@ function loadBoard() { try { return JSON.parse(localStorage.getItem(BOARD_KEY) |
 function saveBoard(b) { try { localStorage.setItem(BOARD_KEY, JSON.stringify(b.slice(0, 10))); } catch {} }
 function boardHTML(b, meIdx = -1, n = 10) {
   if (!b.length) return '<p style="opacity:.6;letter-spacing:3px">NO SCORES YET</p>';
-  return '<table class="board">' + b.slice(0, n).map((e, i) => `<tr class="${i === meIdx ? 'me' : ''}"><td>${i + 1}.</td><td>${e.name}</td><td>${e.score}</td><td>${e.dist} m</td></tr>`).join('') + '</table>';
+  return '<table class="board">' + b.slice(0, n).map((e, i) => `<tr class="${i === meIdx ? 'me' : ''}"><td>${i + 1}.</td><td>${e.name}</td><td>${e.score}</td><td>${e.out ? '★ OUT' : e.dist + ' m'}</td></tr>`).join('') + '</table>';
 }
 $('startBoard').innerHTML = boardHTML(loadBoard(), -1, 5);
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ';
@@ -502,19 +507,50 @@ $('okBtn').addEventListener('pointerdown', e => {
   e.stopPropagation(); if (state !== 'enter') return;
   const name = entryChars.join('');
   try { localStorage.setItem('brs_name', name); } catch {}
-  const b = loadBoard(); const entry = { name, score: Math.floor(score), dist: Math.floor(P.z) };
+  const b = loadBoard(); const entry = { name, score: Math.floor(score), dist: Math.floor(P.z), out: P.z >= WIN_DIST };
   b.push(entry); b.sort((a, c) => c.score - a.score); saveBoard(b);
   const idx = b.indexOf(entry);
   $('entryWrap').style.display = 'none'; $('overBoard').innerHTML = boardHTML(b, idx); $('againBtn').style.display = '';
   $('startBoard').innerHTML = boardHTML(b, -1, 5);
   sfx('safe'); setTimeout(() => { state = 'over'; }, 300);
 });
-function gameOver() {
-  state = 'dead'; sfx('caught');
+const ENDINGS = {
+  caught: { title: 'IT FOUND YOU', color: '#c0202a', glow: '#600', sub: '' },
+  void:   { title: 'LOST TO THE VOID', color: '#ffffff', glow: '#88a', sub: 'You chose the wrong tunnel. There was nothing there.' },
+  win:    { title: 'YOU NOCLIPPED OUT', color: '#7ee0ff', glow: '#2a8aa8', sub: 'Fresh air. Real grass. You made it. Rest here as long as you like.' },
+};
+function win() {
+  state = 'won'; score += 5000; showTrick('ESCAPE BONUS +5000'); if (rollGain) rollGain.gain.value = 0; if (grindGain) grindGain.gain.value = 0; humMute = true;
+  sfx('safe'); $('flash').style.background = '#fff'; $('flash').style.opacity = 1;
+  setTimeout(() => {
+    // build the outside: open sky, grass, sun, hills — the skater lies back in the grass
+    for (const c of chunks) scene.remove(c.group); chunks.length = 0;
+    applyLevel('bliss');
+    const g = new THREE.Group(); const m = LEVELS.bliss.mats;
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), m.floor); field.rotation.x = -Math.PI / 2; field.position.set(P.x, 0, P.z); g.add(field);
+    for (let i = 0; i < 8; i++) { const hill = new THREE.Mesh(new THREE.SphereGeometry(20 + rnd() * 20, 10, 8), m.wallShort); hill.scale.y = 0.25; hill.position.set(P.x + (rnd() * 2 - 1) * 140, -3, P.z + 40 + rnd() * 120); g.add(hill); }
+    for (let i = 0; i < 5; i++) { const cl = box(8 + rnd() * 8, 1.4, 4, cloudMat); cl.position.set(P.x + (rnd() * 2 - 1) * 80, 24 + rnd() * 8, P.z + 20 + rnd() * 100); g.add(cl); }
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(6, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfff4c0 })); sun.position.set(P.x - 40, 40, P.z + 120); g.add(sun);
+    for (let i = 0; i < 6; i++) { const t = box(0.4, 3, 0.4, chairMat); t.position.set(P.x + (rnd() * 2 - 1) * 30, 1.5, P.z + 15 + rnd() * 40); g.add(t); const cr = new THREE.Mesh(new THREE.SphereGeometry(2 + rnd(), 8, 6), m.wallShort); cr.position.copy(t.position); cr.position.y = 4; g.add(cr); }
+    scene.add(g); chunks.push({ group: g, z0: P.z - 200, len: 400, obs: [], level: 'bliss', kind: 'room' });
+    P.y = 0; P.air = false; P.grind = null; P.bail = 0; P.speed = 0; updateHUD();
+    skater.position.set(P.x, 0, P.z); skater.rotation.set(0, 0, 0);
+    bodyG.rotation.set(-Math.PI / 2 + 0.25, -Math.PI / 2 + 0.35, 0); bodyG.position.set(0, 0.25, -0.2); bodyG.scale.set(1, 1, 1);
+    boardG.rotation.set(0, 0.6, 0); boardG.position.set(1.2, 0, 0.4);
+    entity.position.set(0, -50, 0);
+    $('flash').style.opacity = 0; setTimeout(() => $('flash').style.background = '#000', 300);
+    setTimeout(() => gameOver('win', true), 8000);
+  }, 900);
+}
+function gameOver(reason = 'caught', keepScene = false) {
+  const E = ENDINGS[reason]; $('overTitle').textContent = E.title; $('overTitle').style.color = E.color; $('overTitle').style.textShadow = `0 0 22px ${E.glow}`;
+  $('overSub').textContent = E.sub; $('overSub').style.display = E.sub ? '' : 'none';
+  $('over').style.background = reason === 'win' ? 'rgba(20,60,90,.45)' : (reason === 'void' ? 'rgba(0,0,0,.92)' : 'rgba(0,0,0,.74)');
+  state = 'dead'; document.body.classList.remove('playing'); if (reason === 'caught') sfx('caught');
   if (rollGain) rollGain.gain.value = 0; if (grindGain) grindGain.gain.value = 0;
   $('overScore').textContent = `SCORE ${Math.floor(score)}`;
-  $('overDist').textContent = `You skated ${Math.floor(P.z)} m.`;
-  $('flash').style.opacity = 1;
+  $('overDist').textContent = reason === 'win' ? `You skated all ${Math.floor(P.z)} m. That is the whole way out.` : `You skated ${Math.floor(P.z)} m.`;
+  if (!keepScene) $('flash').style.opacity = 1;
   const b = loadBoard(); const s = Math.floor(score);
   const qualifies = s > 0 && (b.length < 10 || s > b[b.length - 1].score);
   setTimeout(() => {
@@ -529,7 +565,7 @@ let steerTouch = null, trickTouch = null;
 function begin() {
   initAudio(); if (AC.state === 'suspended') AC.resume();
   $('start').style.display = 'none'; $('over').style.display = 'none';
-  reset(); state = 'play';
+  reset(); state = 'play'; document.body.classList.add('playing');
 }
 $('boostBtn').addEventListener('pointerdown', e => { e.stopPropagation(); useBoost(); });
 $('diff').querySelectorAll('div').forEach(b => b.addEventListener('pointerdown', e => { e.stopPropagation(); setDiff(b.dataset.d); }));
@@ -644,13 +680,14 @@ function step(dt) {
         P.grind = { x: o.x, endZ: o.z + o.d / 2, h: o.h, len: 0 }; sfx('land'); if (grindGain) grindGain.gain.value = 0.25; showTrick('50-50 GRIND'); return;
       }
     }
-    if (P.y <= 0) land();
+    if (P.y <= 0 && !P.falling) land();
   } else if (P.grind) {
     P.grind.len += P.z - prevZ; P.y = P.grind.h;
     if (P.z > P.grind.endZ) { cashGrind(); P.grind = null; P.air = true; P.vy = 2; }
   }
 
   for (const c of chunks) {
+    if (P.falling) break;
     if (c.z0 > P.z + 3 || c.z0 + c.len < P.z - 3) continue;
     for (const o of c.obs) {
       if (o.type === 'solid') {
@@ -688,28 +725,29 @@ function step(dt) {
         const t = c.tunnels.reduce((a, b) => Math.abs(P.x - a.x) < Math.abs(P.x - b.x) ? a : b);
         c.chosen = t; P.bounds = [t.x - t.w / 2 + 0.7, t.x + t.w / 2 - 0.7];
         applyLevel('tunnel'); sfx('whoosh'); showBanner(`${t.color.n} TUNNEL`, 1500, '#' + t.color.c.toString(16).padStart(6, '0'));
-        if (t.cursed) cursedTimer = 1.4;
+        if (t.isVoid) { P.voidT = 0.7; }
       }
-    } else if (c.kind === 'room' && curLevelId === 'tunnel') {
-      const j = chunks.find(k => k.kind === 'junction' && k.chosen);
-      const cursed = !!(j && j.chosen.cursed);
+    } else if (c.kind === 'room' && curLevelId === 'tunnel' && !P.falling && P.voidT <= 0) {
       P.bounds = null; applyLevel(c.level);
-      if (cursed) { threat = Math.min(0.9, threat + D().cursed); showBanner(`IT FOLLOWED YOU → ${LEVELS[c.level].name}`, 3000, '#ff3a3a'); sfx('cursed'); $('flash').style.opacity = 0.8; setTimeout(() => $('flash').style.opacity = 0, 250); }
-      else { threat = Math.max(0, threat - 0.18); showBanner(`SAFE PASSAGE → ${LEVELS[c.level].name}`, 3000); sfx('safe'); }
+      threat = Math.max(0, threat - 0.18); showBanner(`SAFE PASSAGE → ${LEVELS[c.level].name}`, 3000); sfx('safe');
     }
   }
-  if (cursedTimer > 0) { cursedTimer -= dt; threat = Math.min(0.9, threat + 0.08 * dt * D().creep); }
+  // the void: the floor stops existing
+  if (P.voidT > 0) { P.voidT -= dt; if (P.voidT <= 0) { P.voidT = 0; P.falling = true; P.air = true; P.vy = -1; P.grind = null; showBanner('THE VOID', 4000, '#ffffff'); sfx('cursed'); scene.fog.near = 1; scene.fog.far = 14; } }
+  if (P.falling) { P.speed = Math.max(2, P.speed - 20 * dt); if (P.y < -14) { gameOver('void'); return; } }
+  if (P.z >= WIN_DIST) { win(); return; }
 
   const creep = (0.012 + 0.03 * Math.min(1, P.z / 2000)) * (P.bail > 0 ? 3 : 1) * D().creep;
   threat += creep * dt;
-  if (threat >= 1) { gameOver(); return; }
+  if (threat >= 1 && !P.falling) { gameOver(); return; }
   ensureChunks(P.z);
 }
 
 // ---------- visuals ----------
 function updateVisuals(t, dt) {
-  skater.position.set(P.x, P.y, P.z); skater.rotation.z = -P.lean * 0.35; skater.rotation.y = -P.lean * 0.25;
-  if (P.bail > 0) { bodyG.rotation.x = Math.min(1.4, (1.1 - P.bail) * 4); bodyG.position.y = -0.1; boardG.rotation.z = 0.6; }
+  skater.position.set(P.x, P.y, P.z); if (!P.falling) { skater.rotation.set(0, -P.lean * 0.25, -P.lean * 0.35); }
+  if (P.falling) { skater.rotation.x += dt * 2; skater.rotation.z += dt * 1.3; }
+  else if (P.bail > 0) { bodyG.rotation.x = Math.min(1.4, (1.1 - P.bail) * 4); bodyG.position.y = -0.1; boardG.rotation.z = 0.6; }
   else {
     bodyG.rotation.x = 0; boardG.rotation.z *= 0.7;
     if (P.air && !P.trickDone) {
@@ -746,6 +784,9 @@ function frame(t) {
   requestAnimationFrame(frame); window.__dbg && window.__dbg.frames++;
   const now = t / 1000; const dt = Math.min(0.05, now - lastT || 0.016); lastT = now;
   if (state === 'play') { step(dt); updateVisuals(now, dt); updateHUD(); }
+  else if (state === 'won' || (state !== 'play' && chunks[0] && chunks[0].level === 'bliss' && chunks[0].len === 400)) {
+    const a = now * 0.12; camera.position.set(P.x + Math.sin(a) * 7, 2.2 + Math.sin(now * 0.5) * 0.2, P.z - Math.cos(a) * 7); camera.lookAt(P.x, 0.6, P.z);
+  }
   else if (state === 'start') { P.z += dt * 2; skater.position.z = P.z; camera.position.set(0, 1.8, P.z - 5); camera.lookAt(0, 1, P.z + 8); entity.position.set(0, 0, P.z - 22); ensureChunks(P.z); }
   const W = innerWidth, H = innerHeight;
   renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H); renderer.render(scene, camera);
@@ -755,7 +796,7 @@ function frame(t) {
   }
 }
 reset(); state = 'start';
-window.__dbg = { P, chunks, get state() { return state; }, get score() { return score; }, get threat() { return threat; }, get level() { return curLevelId; }, frames: 0, simT: 0, tick(dt) { if (state === 'play') { step(dt); updateVisuals(this.simT += dt, dt); updateHUD(); } } };
+window.__dbg = { P, chunks, get state() { return state; }, get score() { return score; }, get threat() { return threat; }, get level() { return curLevelId; }, frames: 0, jump(z) { for (const c of chunks) scene.remove(c.group); chunks.length = 0; P.z = z; nextChunkZ = z - CHUNK_L; roomsInLevel = 0; pendingJunction = null; for (let i = 0; i < 4; i++) ensureChunks(P.z); }, simT: 0, tick(dt) { if (state === 'play') { step(dt); updateVisuals(this.simT += dt, dt); updateHUD(); } } };
 requestAnimationFrame(frame);
 </script>
 </body>
