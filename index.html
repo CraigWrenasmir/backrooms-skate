@@ -41,6 +41,14 @@
   .slot{display:flex;flex-direction:column;align-items:center;gap:6px}
   .slot .btn{width:54px;height:40px;line-height:40px;border:2px solid #e8d36a;border-radius:8px;font-size:22px;cursor:pointer}
   .slot .ch{font-size:48px;font-weight:bold;color:#fff;width:54px;line-height:56px;border-bottom:3px solid #e8d36a}
+  canvas{touch-action:none}
+  #boostBtn{position:absolute;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:84px;height:84px;border-radius:50%;border:3px solid #e8d36a;background:rgba(0,0,0,.35);color:#e8d36a;font-weight:bold;font-size:15px;letter-spacing:1px;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:auto;opacity:.35}
+  #boostBtn.ready{opacity:1;background:rgba(232,211,106,.25);animation:pulse 1.2s infinite}
+  #boostBtn.active{opacity:1;background:#e8d36a;color:#000;animation:none}
+  #boostBtn small{font-size:20px}
+  .diff{display:flex;gap:10px;margin:10px 0 4px}
+  .diff div{padding:8px 16px;border:2px solid #fff8c8;border-radius:8px;font-size:min(3.6vw,16px);letter-spacing:2px;opacity:.6;cursor:pointer}
+  .diff div.sel{opacity:1;border-color:#e8d36a;color:#e8d36a;background:rgba(232,211,106,.15)}
   #okBtn{display:inline-block;margin-top:6px;font-size:22px;padding:10px 40px;border:2px solid #e8d36a;border-radius:8px;cursor:pointer}
 </style>
 </head>
@@ -54,6 +62,7 @@
   <div id="mirrorLbl">BEHIND YOU</div>
   <div id="threatLbl">IT IS CLOSE</div>
   <div id="threat"><div id="threatFill"></div></div>
+  <div id="boostBtn"><small>⚡</small>BOOST<span id="boostN"></span></div>
 </div>
 <div id="flash"></div>
 
@@ -69,6 +78,9 @@
     <span class="hint">swipe ↓ INDY GRAB</span>
   </p>
   <p>Ollie the puddles. Grind the pipes. When the tunnels appear, choose wisely.</p>
+  <p style="letter-spacing:3px;margin-top:10px">HOW SCARY IS <b>IT</b>?</p>
+  <div class="diff" id="diff"><div data-d="easy">EASY</div><div data-d="medium">MEDIUM</div><div data-d="hard">HARD</div></div>
+  <p style="font-size:min(3vw,13px);opacity:.7" id="diffHint"></p>
   <div id="startBoard"></div>
   <div class="go">TAP TO SKATE</div>
 </div>
@@ -195,6 +207,13 @@ const LEVELS = {
   },
 };
 const ROOM_IDS = ['level0', 'pool', 'level1', 'hotel', 'bliss'];
+const DIFF = {
+  easy:   { creep: 0.2,  bailHit: 0.04, cursed: 0.1,  clutter: false, hint: 'It mostly keeps its distance. Skate for fun.' },
+  medium: { creep: 0.55, bailHit: 0.09, cursed: 0.18, clutter: false, hint: 'It keeps pace. Land tricks to stay ahead.' },
+  hard:   { creep: 1,    bailHit: 0.15, cursed: 0.25, clutter: true,  hint: 'It hunts. And the halls are full of furniture.' },
+};
+let diffId = 'hard'; try { if (DIFF[localStorage.getItem('brs_diff')]) diffId = localStorage.getItem('brs_diff'); } catch {}
+const D = () => DIFF[diffId];
 const TUNNEL_COLORS = [{ n: 'RED', c: 0xff2a2a }, { n: 'BLUE', c: 0x2a6bff }, { n: 'GREEN', c: 0x2aff5a }];
 
 let curLevelId = 'level0';
@@ -240,6 +259,7 @@ function shell(g, z0, L, len = CHUNK_L) {
     const n = box(0.02, 0.12, 0.3, m.pipe); n.position.set(s * (HALF - 0.1), 1.7, z0 + z + 3); g.add(n);
   }
 }
+const chairMat = new THREE.MeshLambertMaterial({ color: 0x6a4a2a }), sofaMat = new THREE.MeshLambertMaterial({ color: 0x7a6a3a }), cabinetMat = new THREE.MeshLambertMaterial({ color: 0x8a8a80 }), boostMat = new THREE.MeshBasicMaterial({ color: 0x66f0ff });
 const houseMat = new THREE.MeshLambertMaterial({ color: 0xffffff }), roofMat = new THREE.MeshLambertMaterial({ color: 0xc0392b });
 const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff }), doorMat = new THREE.MeshLambertMaterial({ color: 0x4a2a14 });
 
@@ -274,6 +294,30 @@ function makeRoomChunk(z0, idx, levelId) {
     if (leftW > 0.2) solid(-HALF + leftW / 2, z, leftW, 0.4);
     if (rightW > 0.2) solid(HALF - rightW / 2, z, rightW, 0.4);
   }
+  // furniture clutter (hard): low, knocks your speed but doesn't bail you; ollie over it
+  function clutter(x, z) {
+    const kind = rnd();
+    const g2 = new THREE.Group();
+    if (kind < 0.5) { // chair
+      const seat = box(0.6, 0.08, 0.6, chairMat); seat.position.y = 0.5; g2.add(seat);
+      const back = box(0.6, 0.6, 0.08, chairMat); back.position.set(0, 0.8, -0.26); g2.add(back);
+      for (const [lx, lz] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) { const l = box(0.06, 0.5, 0.06, chairMat); l.position.set(lx, 0.25, lz); g2.add(l); }
+      g2.rotation.y = rnd() * Math.PI * 2;
+    } else if (kind < 0.8) { // sofa
+      const base = box(2, 0.6, 0.9, sofaMat); base.position.y = 0.3; g2.add(base);
+      const back = box(2, 0.5, 0.25, sofaMat); back.position.set(0, 0.8, -0.35); g2.add(back);
+      g2.rotation.y = (rnd() - 0.5) * 0.8;
+    } else { // filing cabinet
+      const c = box(0.6, 1.1, 0.7, cabinetMat); c.position.y = 0.55; g2.add(c);
+    }
+    g2.position.set(x, 0, z); g.add(g2);
+    obs.push({ type: 'clutter', x, z, w: kind < 0.5 ? 0.8 : (kind < 0.8 ? 2 : 0.7), d: kind < 0.5 ? 0.8 : 0.9, h: 0.9 });
+  }
+  function powerup(x, z) {
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.35), boostMat); m.position.set(x, 0.9, z); g.add(m);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.04, 6, 16), boostMat); ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.05, z); g.add(ring);
+    obs.push({ type: 'power', x, z, w: 1.2, d: 1.2, mesh: m, ring, taken: false });
+  }
   const T = idx < 2 ? 'warmup' : ['pillars', 'puddles', 'rails', 'doors', 'park', 'mixed'][Math.floor(rnd() * 6)];
   if (T === 'warmup') pillar((rnd() < 0.5 ? -1 : 1) * (3 + rnd() * 2), z0 + 20);
   else if (T === 'pillars') { const n = 3 + Math.floor(difficulty * 4); for (let i = 0; i < n; i++) pillar(rx(2), z0 + 5 + (i / n) * 32 + rnd() * 3); }
@@ -282,6 +326,8 @@ function makeRoomChunk(z0, idx, levelId) {
   else if (T === 'doors') { doorWall(z0 + 10, rx(3)); doorWall(z0 + 25, rx(3)); puddle(z0 + 35, 2.2); }
   else if (T === 'park') { const x = rx(3); kicker(x, z0 + 8); puddle(z0 + 12.5, 3 + difficulty * 2); rail(-x * 0.5, z0 + 26, 10); solid(-HALF + 2, z0 + 34, 4, 0.4); }
   else { pillar(rx(3), z0 + 6); rail(rx(3), z0 + 16, 7); puddle(z0 + 26, 2.6 + difficulty); kicker(rx(4), z0 + 34); }
+  if (D().clutter && idx >= 2) { const n = 1 + Math.floor(rnd() * 2 + difficulty); for (let i = 0; i < n; i++) clutter(rx(2.5), z0 + 4 + rnd() * 32); }
+  if (idx >= 1 && rnd() < 0.45) powerup(rx(3), z0 + 6 + rnd() * 28);
   scene.add(g);
   return { group: g, z0, len: CHUNK_L, obs, level: levelId, kind: 'room' };
 }
@@ -410,7 +456,7 @@ let state = 'start', score = 0, threat = 0, lastT = 0, cursedTimer = 0;
 const $ = id => document.getElementById(id);
 
 function reset() {
-  Object.assign(P, { x: 0, z: 4, y: 0, vy: 0, speed: BASE_SPEED, targetX: 0, air: false, grind: null, bail: 0, trick: null, trickT: 0, trickDone: true, airTricks: [], combo: 0, comboPts: 0, comboTimer: 0, lean: 0, bounds: null });
+  Object.assign(P, { x: 0, z: 4, y: 0, vy: 0, speed: BASE_SPEED, targetX: 0, air: false, grind: null, bail: 0, trick: null, trickT: 0, trickDone: true, airTricks: [], combo: 0, comboPts: 0, comboTimer: 0, lean: 0, bounds: null, boosts: 0, boostT: 0, slowT: 0 });
   score = 0; threat = 0.15; cursedTimer = 0;
   for (const c of chunks) scene.remove(c.group);
   chunks.length = 0; nextChunkZ = -CHUNK_L; chunkIndex = 0; roomsInLevel = 0; genLevel = 'level0'; pendingJunction = null;
@@ -429,6 +475,7 @@ function updateHUD() {
   $('dist').innerHTML = `${Math.floor(P.z)} m<br><small>${LEVELS[curLevelId].name}</small>`;
   $('threatFill').style.width = `${Math.floor(threat * 100)}%`;
   $('threatLbl').style.opacity = threat > 0.7 ? 1 : 0.3;
+  const bb = $('boostBtn'); bb.className = P.boostT > 0 ? 'active' : (P.boosts > 0 ? 'ready' : ''); $('boostN').textContent = P.boosts > 0 ? '×' + P.boosts : '';
 }
 
 // ---------- arcade leaderboard ----------
@@ -484,6 +531,14 @@ function begin() {
   $('start').style.display = 'none'; $('over').style.display = 'none';
   reset(); state = 'play';
 }
+$('boostBtn').addEventListener('pointerdown', e => { e.stopPropagation(); useBoost(); });
+$('diff').querySelectorAll('div').forEach(b => b.addEventListener('pointerdown', e => { e.stopPropagation(); setDiff(b.dataset.d); }));
+function setDiff(id) { diffId = id; try { localStorage.setItem('brs_diff', id); } catch {} $('diff').querySelectorAll('div').forEach(b => b.classList.toggle('sel', b.dataset.d === id)); $('diffHint').textContent = DIFF[id].hint; }
+setDiff(diffId);
+// kill iPad double-tap zoom / pinch
+document.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault());
 addEventListener('pointerdown', e => {
   if (state === 'enter' || state === 'dead') return;
   if (state !== 'play') { begin(); return; }
@@ -511,6 +566,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') doTrick('ollie');
   if (e.code === 'KeyQ') doTrick('kickflip'); if (e.code === 'KeyE') doTrick('shuvit');
   if (e.code === 'KeyS' || e.code === 'ArrowDown') doTrick('grab');
+  if (e.code === 'KeyB' || e.code === 'ShiftLeft') useBoost();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 document.addEventListener('gesturestart', e => e.preventDefault());
@@ -518,6 +574,11 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 // ---------- tricks ----------
 const TRICKS = { ollie: { pts: 10, dur: 0 }, kickflip: { pts: 100, dur: 0.45 }, shuvit: { pts: 80, dur: 0.45 }, grab: { pts: 60, dur: 0.5 }, kicker: { pts: 30, dur: 0 } };
 const NAMES = { ollie: 'OLLIE', kickflip: 'KICKFLIP', shuvit: 'POP SHUVIT', grab: 'INDY GRAB', kicker: 'TILE LAUNCH' };
+function useBoost() {
+  if (state !== 'play' || P.boosts <= 0 || P.boostT > 0) return;
+  P.boosts--; P.boostT = 3; threat = Math.max(0, threat - 0.12); showTrick('BOOST!'); sfx('whoosh');
+  $('flash').style.background = '#66f0ff'; $('flash').style.opacity = 0.35; setTimeout(() => { $('flash').style.opacity = 0; setTimeout(() => $('flash').style.background = '#000', 200); }, 120);
+}
 function ollie(power = 1) { P.vy = 9.2 * power; P.air = true; if (P.grind) { cashGrind(); P.grind = null; } sfx('pop'); }
 function doTrick(name) {
   if (P.bail > 0) return;
@@ -543,9 +604,9 @@ function cashGrind() {
   threat = Math.max(0, threat - 0.06); if (grindGain) grindGain.gain.value = 0;
 }
 function bail(reason) {
-  if (P.bail > 0) return;
+  if (P.bail > 0 || P.boostT > 0) return;
   P.bail = 1.1; P.air = false; P.y = 0; P.vy = 0; P.grind = null; P.trick = null; P.trickDone = true; P.airTricks = [];
-  P.combo = 0; P.comboPts = 0; P.speed = BASE_SPEED * 0.45; threat = Math.min(1, threat + 0.15);
+  P.combo = 0; P.comboPts = 0; P.speed = BASE_SPEED * 0.45; threat = Math.min(1, threat + D().bailHit);
   showTrick(reason || 'BAILED'); sfx(reason === 'SPLASH' ? 'splash' : 'bail'); if (grindGain) grindGain.gain.value = 0;
   $('flash').style.opacity = 0.5; setTimeout(() => $('flash').style.opacity = 0, 120);
 }
@@ -561,8 +622,10 @@ function step(dt) {
   const lo = P.bounds ? P.bounds[0] : -HALF + 0.8, hi = P.bounds ? P.bounds[1] : HALF - 0.8;
   P.targetX = THREE.MathUtils.clamp(P.targetX, lo, hi);
 
-  if (P.bail > 0) { P.bail -= dt; if (P.bail <= 0) P.bail = 0; }
-  else P.speed = Math.min(MAX_SPEED, P.speed + 0.9 * dt);
+  if (P.slowT > 0) P.slowT -= dt;
+  if (P.boostT > 0) { P.boostT -= dt; P.speed = Math.min(MAX_SPEED * 1.35, P.speed + 30 * dt); threat = Math.max(0, threat - 0.05 * dt); if (P.bail > 0) P.bail = 0; }
+  else if (P.bail > 0) { P.bail -= dt; if (P.bail <= 0) P.bail = 0; }
+  else P.speed = P.speed > MAX_SPEED ? Math.max(MAX_SPEED, P.speed - 6 * dt) : Math.min(MAX_SPEED, P.speed + 0.9 * dt);
   if (P.combo > 0 && !P.air && !P.grind) { P.comboTimer -= dt; if (P.comboTimer <= 0) { P.combo = 0; P.comboPts = 0; } }
 
   const prevZ = P.z;
@@ -600,6 +663,16 @@ function step(dt) {
         }
       } else if (o.type === 'puddle') {
         if (!P.air && !P.grind && P.y < 0.05 && overlap(o, P.x, P.z, 0)) { bail('SPLASH'); return; }
+      } else if (o.type === 'clutter') {
+        if (P.boostT <= 0 && P.y < o.h && overlap(o, P.x, P.z, 0.2) && P.z < o.z + o.d / 2) {
+          if (P.slowT <= 0) { P.speed = Math.max(BASE_SPEED * 0.5, P.speed * 0.55); P.slowT = 0.6; threat = Math.min(1, threat + 0.03); showTrick('OOF'); sfx('land'); }
+        }
+      } else if (o.type === 'power') {
+        if (!o.taken && overlap(o, P.x, P.z, 0.4) && Math.abs(P.y) < 1.4) {
+          o.taken = true; o.mesh.visible = false; o.ring.visible = false;
+          if (P.boosts < 3) { P.boosts++; showTrick('BOOST +1'); } else showTrick('BOOSTS FULL');
+          sfx('safe');
+        }
       } else if (o.type === 'kicker') {
         if (!P.air && !P.grind && overlap(o, P.x, P.z, 0.1) && P.z > o.z + 0.4 && P.bail === 0) { ollie(1.35); P.airTricks.push('kicker'); showTrick('TILE LAUNCH'); }
       }
@@ -621,13 +694,13 @@ function step(dt) {
       const j = chunks.find(k => k.kind === 'junction' && k.chosen);
       const cursed = !!(j && j.chosen.cursed);
       P.bounds = null; applyLevel(c.level);
-      if (cursed) { threat = Math.min(0.9, threat + 0.25); showBanner(`IT FOLLOWED YOU → ${LEVELS[c.level].name}`, 3000, '#ff3a3a'); sfx('cursed'); $('flash').style.opacity = 0.8; setTimeout(() => $('flash').style.opacity = 0, 250); }
+      if (cursed) { threat = Math.min(0.9, threat + D().cursed); showBanner(`IT FOLLOWED YOU → ${LEVELS[c.level].name}`, 3000, '#ff3a3a'); sfx('cursed'); $('flash').style.opacity = 0.8; setTimeout(() => $('flash').style.opacity = 0, 250); }
       else { threat = Math.max(0, threat - 0.18); showBanner(`SAFE PASSAGE → ${LEVELS[c.level].name}`, 3000); sfx('safe'); }
     }
   }
-  if (cursedTimer > 0) { cursedTimer -= dt; threat = Math.min(0.9, threat + 0.08 * dt); }
+  if (cursedTimer > 0) { cursedTimer -= dt; threat = Math.min(0.9, threat + 0.08 * dt * D().creep); }
 
-  const creep = (0.012 + 0.03 * Math.min(1, P.z / 2000)) * (P.bail > 0 ? 3 : 1);
+  const creep = (0.012 + 0.03 * Math.min(1, P.z / 2000)) * (P.bail > 0 ? 3 : 1) * D().creep;
   threat += creep * dt;
   if (threat >= 1) { gameOver(); return; }
   ensureChunks(P.z);
@@ -650,11 +723,12 @@ function updateVisuals(t, dt) {
   }
   for (const c of chunks) {
     if (c.z0 > P.z + 6 || c.z0 + c.len < P.z - 12) continue;
-    for (const o of c.obs) if (o.mesh && !o.noGhost) {
+    for (const o of c.obs) if (o.type === 'solid' && o.mesh && !o.noGhost) {
       const between = o.z + o.d / 2 > camera.position.z - 1.5 && o.z - o.d / 2 < P.z + 1.2;
       o.mesh.material = between ? o.mats.wallGhost : o.mats.wallShort;
     }
   }
+  for (const c of chunks) for (const o of c.obs) if (o.type === 'power' && !o.taken) { o.mesh.rotation.y = t * 2; o.mesh.position.y = 0.9 + Math.sin(t * 3) * 0.12; }
   const back = 4 + (1 - threat) * 26;
   entity.position.set(entity.position.x + (P.x - entity.position.x) * 0.05, Math.sin(t * 9) * 0.05, P.z - back);
   entity.rotation.z = Math.sin(t * 3) * 0.05;
