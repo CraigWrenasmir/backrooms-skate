@@ -138,6 +138,11 @@ const tileDraw = (line, base) => g => {
 };
 const concreteDraw = base => g => { noise(g, base, 28); g.fillStyle = 'rgba(0,0,0,.18)'; for (let i = 0; i < 40; i++) g.fillRect(Math.random() * 256, Math.random() * 256, Math.random() * 40, 2); };
 const darkDraw = g => { noise(g, [18, 18, 20], 12); };
+const carpetDraw = g => { noise(g, [120, 22, 28], 14); g.strokeStyle = '#d8a040'; g.lineWidth = 2; for (let i = 0; i < 256; i += 64) for (let j = 0; j < 256; j += 64) { g.beginPath(); g.moveTo(i + 32, j); g.lineTo(i + 64, j + 32); g.lineTo(i + 32, j + 64); g.lineTo(i, j + 32); g.closePath(); g.stroke(); } };
+const plasterDraw = g => { noise(g, [232, 224, 206], 8); g.strokeStyle = '#c8b890'; g.lineWidth = 3; g.strokeRect(24, 24, 208, 208); };
+const panelDraw = g => { noise(g, [226, 214, 190], 8); g.fillStyle = '#5a3418'; g.fillRect(0, 150, 256, 106); g.fillStyle = '#8a5a2a'; g.fillRect(0, 150, 256, 8); g.fillStyle = '#3e2410'; for (let i = 0; i < 256; i += 64) g.fillRect(i, 162, 4, 90); g.fillStyle = '#c8a870'; g.fillRect(0, 60, 256, 4); };
+const grassDraw = g => { noise(g, [86, 160, 52], 40); };
+const hedgeDraw = g => { noise(g, [40, 96, 34], 50); };
 
 function lambert(map, extra = {}) { return new THREE.MeshLambertMaterial({ map, ...extra }); }
 function matSet(floorT, ceilT, wallT, wallShortT, puddleColor, lightColor, pipeColor, tileColor) {
@@ -166,10 +171,22 @@ const LEVELS = {
       0x2f9db5, 0xf4ffff, 0xf0f0f0, 0xffffff),
   },
   level1: {
-    name: 'LEVEL 1 · HABITABLE ZONE', fog: 0x1e1b18, near: 6, far: 50, hemi: [0xa08c6c, 0x1a1714, 1.5], hum: 46, lights: 'bulbs',
-    mats: matSet(canvasTex(HALL_W / 3, CHUNK_L / 3, concreteDraw([92, 90, 86])), canvasTex(HALL_W / 3, CHUNK_L / 3, darkDraw),
-      canvasTex(CHUNK_L / 3, CEIL_H / 3, concreteDraw([70, 68, 64])), canvasTex(1, CEIL_H / 3, concreteDraw([70, 68, 64])),
-      0x08080a, 0xffb04a, 0x9a8a70, 0x8a6a3a),
+    name: 'LEVEL 1 · HABITABLE ZONE', fog: 0x4a4540, near: 10, far: 64, hemi: [0xd8c8a8, 0x2a2622, 1.7], hum: 46, lights: 'bulbs',
+    mats: matSet(canvasTex(HALL_W / 3, CHUNK_L / 3, concreteDraw([128, 124, 118])), canvasTex(HALL_W / 3, CHUNK_L / 3, concreteDraw([48, 46, 44])),
+      canvasTex(CHUNK_L / 3, CEIL_H / 3, concreteDraw([104, 100, 94])), canvasTex(1, CEIL_H / 3, concreteDraw([104, 100, 94])),
+      0x0c0c10, 0xffc060, 0xb0a080, 0xa07a44),
+  },
+  hotel: {
+    name: 'THE HOTEL', fog: 0x3a2418, near: 14, far: 70, hemi: [0xffe0b0, 0x5a3020, 1.5], hum: 80, lights: 'sconces',
+    mats: matSet(canvasTex(HALL_W / 2, CHUNK_L / 2, carpetDraw), canvasTex(HALL_W / 2, CHUNK_L / 2, plasterDraw),
+      canvasTex(CHUNK_L / 4, 1, panelDraw), canvasTex(1, 1, panelDraw),
+      0x2a2030, 0xffd890, 0xd8b050, 0x7a2a2a),
+  },
+  bliss: {
+    name: 'THE BLISS', fog: 0xbfe0ff, near: 30, far: 150, hemi: [0xffffff, 0x4a8a2a, 1.6], hum: 0, lights: 'none', outdoor: true,
+    mats: matSet(canvasTex(HALL_W / 2, CHUNK_L / 2, grassDraw), canvasTex(1, 1, grassDraw),
+      canvasTex(CHUNK_L / 2, 1, grassDraw), canvasTex(1, 1, hedgeDraw),
+      0x4aa0d8, 0xffffff, 0xf4f4f0, 0xd8b070),
   },
   tunnel: {
     name: 'TUNNEL', fog: 0x000000, near: 3, far: 26, hemi: [0x666666, 0x000000, 0.9], hum: 30, lights: 'none',
@@ -177,7 +194,7 @@ const LEVELS = {
       canvasTex(CHUNK_L / 2, CEIL_H / 2, darkDraw), canvasTex(1, CEIL_H / 2, darkDraw), 0x000000, 0x222222, 0x333333, 0x222222),
   },
 };
-const ROOM_IDS = ['level0', 'pool', 'level1'];
+const ROOM_IDS = ['level0', 'pool', 'level1', 'hotel', 'bliss'];
 const TUNNEL_COLORS = [{ n: 'RED', c: 0xff2a2a }, { n: 'BLUE', c: 0x2a6bff }, { n: 'GREEN', c: 0x2aff5a }];
 
 let curLevelId = 'level0';
@@ -185,7 +202,7 @@ function applyLevel(id) {
   curLevelId = id; const L = LEVELS[id];
   scene.background.setHex(L.fog); scene.fog.color.setHex(L.fog); scene.fog.near = L.near; scene.fog.far = L.far;
   hemi.color.setHex(L.hemi[0]); hemi.groundColor.setHex(L.hemi[1]); hemi.intensity = L.hemi[2];
-  if (humOsc) humOsc.frequency.setTargetAtTime(L.hum, AC.currentTime, 0.3);
+  if (humOsc) { humOsc.frequency.setTargetAtTime(Math.max(20, L.hum), AC.currentTime, 0.3); humMute = L.hum === 0; }
 }
 
 // ---------- world generation ----------
@@ -197,11 +214,34 @@ const rnd = Math.random;
 function shell(g, z0, L, len = CHUNK_L) {
   const m = L.mats;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, len), m.floor); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, z0 + len / 2); g.add(floor);
+  if (L.outdoor) {
+    // rolling green beyond the fences, white houses on the horizon, clouds
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W * 12, len), m.floor); field.rotation.x = -Math.PI / 2; field.position.set(0, -0.02, z0 + len / 2); g.add(field);
+    for (const s of [-1, 1]) {
+      for (let z = 0; z < len; z += 2.2) { const p = box(0.1, 0.9, 0.12, m.pipe); p.position.set(s * HALF, 0.45, z0 + z + 1); g.add(p); }
+      const rail = box(0.06, 0.08, len, m.pipe); rail.position.set(s * HALF, 0.75, z0 + len / 2); g.add(rail);
+      for (let i = 0; i < 2; i++) {
+        const hx = s * (22 + rnd() * 30), hz = z0 + rnd() * len, hw = 3 + rnd() * 3;
+        const h = box(hw, 2.4, hw, m.tile); h.material = houseMat; h.position.set(hx, 1.2, hz); g.add(h);
+        const r = new THREE.Mesh(new THREE.ConeGeometry(hw * 0.78, 1.6, 4), roofMat); r.rotation.y = Math.PI / 4; r.position.set(hx, 3.2, hz); g.add(r);
+      }
+      const hill = new THREE.Mesh(new THREE.SphereGeometry(18 + rnd() * 14, 10, 8), m.wallShort); hill.scale.y = 0.28; hill.position.set(s * (40 + rnd() * 25), -2, z0 + rnd() * len); g.add(hill);
+    }
+    const cl = box(6 + rnd() * 6, 1.2, 3, cloudMat); cl.position.set((rnd() * 2 - 1) * 40, 22 + rnd() * 6, z0 + rnd() * len); g.add(cl);
+    return;
+  }
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, len), m.ceil); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, CEIL_H, z0 + len / 2); g.add(ceil);
   for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(len, CEIL_H), m.wall); w.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; w.position.set(s * HALF, CEIL_H / 2, z0 + len / 2); g.add(w); }
   if (L.lights === 'panels') for (let z = 4; z < len; z += 8) for (const x of [-4.5, 4.5]) { const l = box(1.2, 0.06, 2.6, m.light); l.position.set(x, CEIL_H - 0.03, z0 + z); g.add(l); }
-  if (L.lights === 'bulbs') for (let z = 6; z < len; z += 16) { const l = box(0.25, 0.25, 0.25, m.light); l.position.set((rnd() * 2 - 1) * 5, CEIL_H - 0.3, z0 + z); g.add(l); }
+  if (L.lights === 'bulbs') for (let z = 4; z < len; z += 8) { const l = box(0.3, 0.3, 0.3, m.light); l.position.set((rnd() * 2 - 1) * 5, CEIL_H - 0.3, z0 + z); g.add(l); }
+  if (L.lights === 'sconces') for (let z = 3; z < len; z += 6) for (const s of [-1, 1]) {
+    const l = box(0.25, 0.4, 0.5, m.light); l.position.set(s * (HALF - 0.15), 2.1, z0 + z); g.add(l);
+    const d = box(0.08, 2.1, 1.1, doorMat); d.position.set(s * (HALF - 0.05), 1.05, z0 + z + 3); g.add(d);
+    const n = box(0.02, 0.12, 0.3, m.pipe); n.position.set(s * (HALF - 0.1), 1.7, z0 + z + 3); g.add(n);
+  }
 }
+const houseMat = new THREE.MeshLambertMaterial({ color: 0xffffff }), roofMat = new THREE.MeshLambertMaterial({ color: 0xc0392b });
+const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff }), doorMat = new THREE.MeshLambertMaterial({ color: 0x4a2a14 });
 
 function makeRoomChunk(z0, idx, levelId) {
   const L = LEVELS[levelId], m = L.mats, g = new THREE.Group(), obs = [];
@@ -209,8 +249,9 @@ function makeRoomChunk(z0, idx, levelId) {
   const difficulty = Math.min(1, idx / 40);
   const rx = (margin = 2) => (rnd() * 2 - 1) * (HALF - margin);
   function solid(x, z, w, d) {
-    const mesh = box(w, CEIL_H, d, m.wallShort); mesh.position.set(x, CEIL_H / 2, z); g.add(mesh);
-    obs.push({ type: 'solid', x, z, w, d, h: CEIL_H, mesh, mats: m });
+    const hh = L.outdoor ? 1.5 : CEIL_H;
+    const mesh = box(w, hh, d, m.wallShort); mesh.position.set(x, hh / 2, z); g.add(mesh);
+    obs.push({ type: 'solid', x, z, w, d, h: hh, mesh, mats: m });
   }
   const pillar = (x, z) => solid(x, z, 1.2, 1.2);
   function puddle(z, d) {
@@ -252,7 +293,7 @@ function makeJunctionChunk(z0, fromLevel) {
   shell(g, z0, L, approach);
   shell(g, wallZ, LEVELS.tunnel, tlen);
   const colors = TUNNEL_COLORS.slice().sort(() => rnd() - 0.5);
-  const dests = ROOM_IDS.filter(id => id !== fromLevel).concat([fromLevel]).sort(() => rnd() - 0.5);
+  const dests = ROOM_IDS.filter(id => id !== fromLevel).sort(() => rnd() - 0.5).slice(0, 3);
   const cursedIdx = Math.floor(rnd() * 3);
   const tunnels = [];
   const tw = HALL_W / 3;
@@ -324,6 +365,7 @@ const entity = new THREE.Group();
 scene.add(entity);
 
 // ---------- audio ----------
+let humMute = false;
 let AC = null, humOsc, humGain, rollGain, grindGain, noiseBuf, master;
 function initAudio() {
   if (AC) return;
@@ -622,7 +664,7 @@ function updateVisuals(t, dt) {
   camera.lookAt(P.x * 0.5 + (inTunnel ? P.x * 0.5 : 0.3), 0.8 + P.y * 0.5, P.z + 7);
   if (threat > 0.75) camera.position.x += (Math.random() - 0.5) * 0.04 * (threat - 0.75) * 4;
   mirrorCam.position.set(P.x, 1.6, P.z - 1.5); mirrorCam.lookAt(entity.position.x, 1.6, P.z - 20);
-  if (AC) { rollGain.gain.value = state === 'play' && !P.air && !P.grind && P.bail === 0 ? 0.08 * (P.speed / MAX_SPEED) : 0; humGain.gain.value = 0.05 + threat * 0.08; }
+  if (AC) { rollGain.gain.value = state === 'play' && !P.air && !P.grind && P.bail === 0 ? 0.08 * (P.speed / MAX_SPEED) : 0; humGain.gain.value = humMute ? threat * 0.04 : 0.05 + threat * 0.08; }
 }
 
 // ---------- loop ----------
